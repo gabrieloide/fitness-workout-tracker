@@ -1,0 +1,10 @@
+# Build output
+bin/
+obj/
+# IDE
+.vs/
+*.user
+*.suo
+# Local configuration with secrets (see appsettings.example.json)
+Workout Tracker/appsettings.json
+Workout Tracker/appsettings.Development.json

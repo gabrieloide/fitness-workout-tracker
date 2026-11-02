@@ -1,0 +1,92 @@
+@baseUrl = http://localhost:5019
+
+### 1. Registrar usuario
+POST {{baseUrl}}/api/auth/register
+Content-Type: application/json
+
+{
+  "name": "Gabriel",
+  "email": "gabriel@test.com",
+  "password": "Password123!"
+}
+
+### 2. Iniciar sesion
+POST {{baseUrl}}/api/auth/login
+Content-Type: application/json
+
+{
+  "email": "gabriel@test.com",
+  "password": "Password123!"
+}
+
+### Token JWT para las peticiones autenticadas
+@token = PASTE_JWT_FROM_LOGIN_RESPONSE
+
+### 3. Crear entrenamiento en v1 (Con Idempotency-Key)
+POST {{baseUrl}}/api/v1/workout
+Authorization: Bearer {{token}}
+Idempotency-Key: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+Content-Type: application/json
+
+{
+  "name": "Entrenamiento Pecho Pesado Idempotente",
+  "description": "Rutina de prueba para validar filtro de idempotencia",
+  "note": "Si se reenvia con la misma clave no debe duplicarse",
+  "duration": 60,
+  "dateStart": "2026-10-20T10:00:00Z",
+  "dateEnd": "2026-10-20T11:00:00Z"
+}
+
+### 4. Consultar entrenamientos en VERSION 1 (Devuelve campo "note" y "duration")
+GET {{baseUrl}}/api/v1/workout?pageSize=5
+Authorization: Bearer {{token}}
+
+### 5. Consultar entrenamientos en VERSION 2 (Devuelve campo "comments" y "durationMinutes")
+GET {{baseUrl}}/api/v2/workout?pageSize=5
+Authorization: Bearer {{token}}
+
+### 6. Consultar entrenamientos en VERSION INEXISTENTE (Debe responder 400 Bad Request por versión no soportada)
+GET {{baseUrl}}/api/v3/workout?pageSize=5
+Authorization: Bearer {{token}}
+
+### 7. Documento OpenAPI de Version 1
+GET {{baseUrl}}/openapi/v1.json
+
+### 8. Documento OpenAPI de Version 2
+GET {{baseUrl}}/openapi/v2.json
+
+### 9. Interfaz Interactiva de Scalar
+GET {{baseUrl}}/scalar/v1
+
+
+### 10. Concurrencia optimista: ejecutar DOS VECES seguidas con la misma "version" (tomada de un GET).
+### La primera responde 204 No Content; la segunda responde 409 Conflict (ProblemDetails) porque la fila ya cambio.
+### Ajusta {{workoutId}} y "version" a los valores de tu GET.
+PUT {{baseUrl}}/api/v1/workout/1
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "name": "Pierna",
+  "description": "Dia de pierna",
+  "note": "Cambio desde el movil",
+  "duration": 60,
+  "dateStart": "2026-11-02T10:00:00Z",
+  "dateEnd": "2026-11-02T11:00:00Z",
+  "version": 0
+}
+
+### 11. PUT sobre un workout inexistente (Debe responder 404 Not Found)
+PUT {{baseUrl}}/api/v1/workout/999999999
+Authorization: Bearer {{token}}
+Content-Type: application/json
+
+{
+  "name": "X",
+  "description": "X",
+  "note": "X",
+  "duration": 60,
+  "dateStart": "2026-11-02T10:00:00Z",
+  "dateEnd": "2026-11-02T11:00:00Z",
+  "version": 0
+}
