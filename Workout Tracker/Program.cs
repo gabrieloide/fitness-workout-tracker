@@ -53,7 +53,10 @@ builder.Services.AddApiVersioning(options =>
 .AddOpenApi();
 
 builder.Services.AddDbContext<WorkoutTrackerDb>(options =>
-    options.UseNpgsql(connectionString));
+    options.UseNpgsql(connectionString)
+    .LogTo(Console.WriteLine,
+    new[] { DbLoggerCategory.Database.Command.Name },
+    LogLevel.Information));
 
 var jwtOptions = builder.Configuration.GetSection("Jwt").Get<JwtOptions>();
 

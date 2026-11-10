@@ -57,7 +57,17 @@ namespace Workout_Tracker.Endpoints
                 .Produces<PageResponseDTO<ResponseWorkoutV2DTO>>(StatusCodes.Status200OK)
                 .ProducesProblem(StatusCodes.Status401Unauthorized)
                 .WithSummary("Get paginated workouts (v2)");
+
+            group.MapGet("/{workoutId:int}/sets", HandleGetWorkoutWithSets);
         }
+        private static readonly Func<WorkoutTrackerDb, int, int, int, IAsyncEnumerable<Workouts>>
+            _listWorkouts = EF.CompileAsyncQuery(
+                (WorkoutTrackerDb db, int userId, int cursor, int take) =>
+                    db.Workouts
+                      .Where(w => w.userId == userId && w.Id > cursor)
+                      .OrderBy(w => w.Id)
+                      .Take(take));
+
         public static async Task<IResult> HandleCreateWork(CreateWorkoutDTO dto, WorkoutTrackerDb db, ClaimsPrincipal user)
         {
             var userIdClaim = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
@@ -105,17 +115,12 @@ namespace Workout_Tracker.Endpoints
                 return null;
             }
 
-            var query = db.Workouts.Where(w => w.userId == userId);
-
-            if (cursor.HasValue)
+            // Sin cursor se usa 0: los Id empiezan en 1, asi que "Id > 0" deja pasar todo.
+            var workouts = new List<Workouts>();
+            await foreach (var workout in _listWorkouts(db, userId, cursor ?? 0, pageSize + 1))
             {
-                query = query.Where(w => w.Id > cursor.Value);
+                workouts.Add(workout);
             }
-
-            var workouts = await query
-                .OrderBy(w => w.Id)
-                .Take(pageSize + 1)
-                .ToListAsync();
 
             bool hasMore = workouts.Count > pageSize;
             if (hasMore)
@@ -126,6 +131,39 @@ namespace Workout_Tracker.Endpoints
             int? nextCursor = hasMore && workouts.Count > 0 ? workouts.Last().Id : null;
 
             return (workouts, nextCursor, hasMore);
+        }
+        public static async Task<IResult> HandleGetWorkoutWithSets(WorkoutTrackerDb db, ClaimsPrincipal user, int workoutId, int? cursor, int pageSize = 10)
+        {
+            var data = await GetWorkoutsDataAsync(db, user, cursor, pageSize);
+            if (data == null) return Results.Unauthorized();
+
+            var workout = await db.Workouts
+                .Include(w => w.Sets)
+                .ThenInclude(s => s.Exercise)
+                .FirstOrDefaultAsync(w => w.Id == workoutId && w.userId == int.Parse(user.FindFirst(ClaimTypes.NameIdentifier).Value ?? "0"));
+            if (workout == null) return Results.NotFound();
+
+            var response = new ResponseWorkoutWithSetsDTO(
+                workout.Id,
+                workout.Name,
+                workout.Version,
+                workout.Description,
+                workout.Note,
+                workout.Duration,
+                workout.DateStart,
+                workout.DateEnd,
+                workout.Sets
+                .Select(s => new ResponseSetDTO(
+                    s.Id,
+                    s.SetNumber,
+                    s.WeightKg,
+                    s.Reps,
+                    s.ExerciseId,
+                    s.Exercise.Name
+                )).ToList()
+            );
+
+            return Results.Ok(response);
         }
 
         public static async Task<IResult> HandleGetWorkouts(WorkoutTrackerDb db, ClaimsPrincipal user, int? cursor, int pageSize = 10)
