@@ -180,6 +180,8 @@ namespace Workout_Tracker.Migrations
 
                     b.HasIndex("userId", "DateStart");
 
+                    b.HasIndex("userId", "Id");
+
                     b.ToTable("Workouts", (string)null);
                 });
 

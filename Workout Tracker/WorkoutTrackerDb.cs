@@ -21,6 +21,7 @@ namespace Workout_Tracker
                 e.ToTable("Workouts");
                 e.Property(w => w.Version).IsRowVersion();
                 e.HasIndex(w => new { w.userId, w.DateStart });
+                e.HasIndex(w => new { w.userId, w.Id });
             });
 
             modelBuilder.Entity<Categories>().ToTable("Categories");
@@ -28,7 +29,7 @@ namespace Workout_Tracker
             modelBuilder.Entity<Users>().ToTable("Users");
             modelBuilder.Entity<Exercises>().ToTable("Exercises");
             modelBuilder.Entity<WorkoutSets>().ToTable("WorkoutSets")
-                .HasIndex(w => new { w.WorkoutId, w.ExerciseId });
+                    .HasIndex(w => new { w.WorkoutId, w.ExerciseId });
         }
     }
 }
