@@ -9,6 +9,7 @@ using Workout_Tracker.Options;
 using Workout_Tracker.Infrastructure;
 using Asp.Versioning;
 using Scalar.AspNetCore;
+using Npgsql;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -61,6 +62,7 @@ builder.Services.AddDbContext<WorkoutTrackerDb>(options =>
 var jwtOptions = builder.Configuration.GetSection("Jwt").Get<JwtOptions>();
 
 builder.Services.AddSingleton(jwtOptions);
+builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(connectionString!));
 
 builder.Services.AddScoped<TokenService>();
 

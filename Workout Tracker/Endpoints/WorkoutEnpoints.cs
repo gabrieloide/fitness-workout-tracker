@@ -5,6 +5,9 @@ using Workout_Tracker.DTO.Workout;
 using Workout_Tracker.Filters;
 using Workout_Tracker.Models;
 using Asp.Versioning;
+using Dapper;
+using Npgsql;
+
 
 namespace Workout_Tracker.Endpoints
 {
@@ -20,6 +23,14 @@ namespace Workout_Tracker.Endpoints
 
             var group = app.MapGroup("/api/v{version:apiVersion}/workout")
                 .WithApiVersionSet(versionSet);
+
+            group.MapGet("/exercise/{exerciseId:int}/history", ExerciseHistoryEndpoint)
+                .RequireAuthorization()
+                .MapToApiVersion(new ApiVersion(1, 0))
+                .Produces<IEnumerable<ExerciseHistoryDTO>>(StatusCodes.Status200OK)
+                .ProducesProblem(StatusCodes.Status401Unauthorized)
+                .WithSummary("Get exercise history")
+                .WithDescription("Retrieves the history of a specific exercise for the authenticated user, including total sets, max weight, and total volume.");
 
             group.MapPut("/{workoutId:int}", HandlePutWorkouts)
                 .RequireAuthorization()
@@ -59,6 +70,13 @@ namespace Workout_Tracker.Endpoints
                 .WithSummary("Get paginated workouts (v2)");
 
             group.MapGet("/{workoutId:int}/sets", HandleGetWorkoutWithSets);
+
+            group.MapGet("/exercises/{exerciseId:int}/history", ExerciseHistoryEndpoint)
+                .RequireAuthorization()
+                .MapToApiVersion(new ApiVersion(1, 0))
+                .Produces<IEnumerable<ExerciseHistoryDTO>>(StatusCodes.Status200OK)
+                .ProducesProblem(StatusCodes.Status401Unauthorized)
+                .WithSummary("Get exercise history");
         }
         private static readonly Func<WorkoutTrackerDb, int, int, int, IAsyncEnumerable<Workouts>>
             _listWorkouts = EF.CompileAsyncQuery(
@@ -68,6 +86,35 @@ namespace Workout_Tracker.Endpoints
                       .OrderBy(w => w.Id)
                       .Take(take));
 
+
+        public static async Task<IResult> ExerciseHistoryEndpoint(int exerciseId, NpgsqlDataSource dataSource, ClaimsPrincipal user)
+        {
+            var userIdClaim = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+
+            if (userIdClaim == null || !int.TryParse(userIdClaim, out var userId))
+            {
+                return Results.Unauthorized();
+            }
+
+            await using var conn =  await dataSource.OpenConnectionAsync();
+
+            var response = await conn.QueryAsync<ExerciseHistoryDTO>(
+                """
+                SELECT w."Id" AS "WorkoutId",
+                       w."DateStart" AS "DateStart",
+                       COUNT(*)::int AS "TotalSets",
+                       MAX(ws."WeightKg") AS "MaxWeightKg",
+                       SUM(ws."WeightKg" * ws."Reps") AS "TotalVolume"
+                FROM "Workouts" w
+                INNER JOIN "WorkoutSets" ws ON ws."WorkoutId" = w."Id"
+                WHERE w."userId" = @UserId AND ws."ExerciseId" = @ExerciseId
+                GROUP BY w."Id", w."DateStart"
+                ORDER BY w."DateStart" DESC
+                """,
+                new { ExerciseId = exerciseId, UserId = userId }
+            );
+            return Results.Ok(response);
+        }
         public static async Task<IResult> HandleCreateWork(CreateWorkoutDTO dto, WorkoutTrackerDb db, ClaimsPrincipal user)
         {
             var userIdClaim = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;

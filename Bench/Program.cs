@@ -1,17 +1,20 @@
 using System.Diagnostics;
 using System.Text.Json;
+using Dapper;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using Workout_Tracker;
+using Workout_Tracker.DTO.Workout;
 
 // Uso:  dotnet run -c Release --project Bench
 // Lee la cadena de conexion del appsettings.json de la API (no la copia a ningun sitio).
-// Mide la consulta de la lista paginada dentro del proceso, sin HTTP ni JSON.
+// Mide la consulta analitica de historial por ejercicio dentro del proceso, sin HTTP ni JSON.
 
 const string BenchEmail = "bench_user@test.local";
-const int PageSize = 50;
+const int ExerciseId = 1;
 const int Rounds = 8;            // cada variante se mide en 8 rondas alternadas
-const int ItersPerRound = 500;   // 500 consultas por ronda
-const int Warmup = 300;
+const int ItersPerRound = 100;   // 100 consultas por ronda (devuelve 2000 filas cada una)
+const int Warmup = 50;
 
 var appsettings = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "Workout Tracker", "appsettings.json"));
 using var doc = JsonDocument.Parse(File.ReadAllText(appsettings));
@@ -21,60 +24,68 @@ var options = new DbContextOptionsBuilder<WorkoutTrackerDb>()
     .UseNpgsql(connectionString)
     .Options;
 
+await using var dataSource = NpgsqlDataSource.Create(connectionString);
+
 int userId;
 await using (var db = new WorkoutTrackerDb(options))
 {
     userId = await db.Users.Where(u => u.Email == BenchEmail).Select(u => u.Id).FirstAsync();
 }
-Console.WriteLine($"Usuario de benchmark: id {userId}, pageSize {PageSize}\n");
+Console.WriteLine($"Usuario de benchmark: id {userId}, exerciseId {ExerciseId}\n");
 
-// ---------------------------------------------------------------------------
-// VARIANTES. Cada una recibe un DbContext nuevo (como una peticion real) y
-// devuelve cuantas filas trajo, para comprobar que todas hacen lo mismo.
-// ---------------------------------------------------------------------------
-// La consulta compilada se crea UNA vez, aqui, antes de medir (como un campo static readonly).
-var CompiledList = EF.CompileAsyncQuery(
-    (WorkoutTrackerDb db, int uid, int cursor, int take) =>
-        db.Workouts
-          .Where(w => w.userId == uid && w.Id > cursor)
-          .OrderBy(w => w.Id)
-          .Take(take));
+const string DapperSql = """
+    SELECT w."Id" AS "WorkoutId",
+           w."DateStart" AS "DateStart",
+           COUNT(*)::int AS "TotalSets",
+           MAX(ws."WeightKg") AS "MaxWeightKg",
+           SUM(ws."WeightKg" * ws."Reps") AS "TotalVolume"
+    FROM "Workouts" w
+    INNER JOIN "WorkoutSets" ws ON ws."WorkoutId" = w."Id"
+    WHERE w."userId" = @UserId AND ws."ExerciseId" = @ExerciseId
+    GROUP BY w."Id", w."DateStart"
+    ORDER BY w."DateStart" DESC
+    """;
 
-var variants = new List<(string Name, Func<WorkoutTrackerDb, Task<int>> Run)>
+var variants = new List<(string Name, Func<Task<int>> Run)>
 {
-    ("LINQ normal", async db =>
+    ("EF Core LINQ", async () =>
     {
-        var list = await db.Workouts
-            .Where(w => w.userId == userId)
-            .OrderBy(w => w.Id)
-            .Take(PageSize + 1)
+        await using var db = new WorkoutTrackerDb(options);
+        var list = await db.WorkoutSets
+            .AsNoTracking()
+            .Where(ws => ws.ExerciseId == ExerciseId && ws.Workout.userId == userId)
+            .GroupBy(ws => new { ws.WorkoutId, ws.Workout.DateStart })
+            .OrderByDescending(g => g.Key.DateStart)
+            .Select(g => new ExerciseHistoryDTO(
+                g.Key.WorkoutId,
+                g.Key.DateStart,
+                g.Count(),
+                g.Max(x => x.WeightKg),
+                g.Sum(x => x.WeightKg * x.Reps)))
             .ToListAsync();
         return list.Count;
     }),
 
-    // Misma expresion que _listWorkouts de WorkoutEnpoints.cs (esta copiada porque aquel campo es private).
-    ("Compilada", async db =>
+    ("Dapper", async () =>
     {
-        var list = new List<Workout_Tracker.Models.Workouts>();
-        await foreach (var w in CompiledList(db, userId, 0, PageSize + 1))
-            list.Add(w);
+        await using var conn = await dataSource.OpenConnectionAsync();
+        var list = (await conn.QueryAsync<ExerciseHistoryDTO>(DapperSql, new { ExerciseId, UserId = userId })).AsList();
         return list.Count;
     }),
 };
 
-// Comprobacion: todas deben devolver lo mismo.
+// Comprobacion: ambas deben devolver lo mismo.
 foreach (var (name, run) in variants)
 {
-    await using var db = new WorkoutTrackerDb(options);
-    Console.WriteLine($"  {name}: {await run(db)} filas");
+    Console.WriteLine($"  {name}: {await run()} filas");
 }
 Console.WriteLine();
 
-// Calentamiento: JIT, cache de EF Core, conexiones del pool.
+// Calentamiento: JIT, cache de EF Core, pool de conexiones.
 foreach (var (_, run) in variants)
-    for (int i = 0; i < Warmup; i++) { await using var db = new WorkoutTrackerDb(options); await run(db); }
+    for (int i = 0; i < Warmup; i++) await run();
 
-// Rondas alternadas (A, B, A, B...) para que una deriva de la maquina no favorezca a una variante.
+// Rondas alternadas (A, B, A, B...)
 var samples = variants.ToDictionary(v => v.Name, _ => new List<double>());
 for (int r = 0; r < Rounds; r++)
 {
@@ -83,8 +94,7 @@ for (int r = 0; r < Rounds; r++)
         for (int i = 0; i < ItersPerRound; i++)
         {
             var t0 = Stopwatch.GetTimestamp();
-            await using var db = new WorkoutTrackerDb(options);
-            await run(db);
+            await run();
             samples[name].Add(Stopwatch.GetElapsedTime(t0).TotalMilliseconds);
         }
     }
