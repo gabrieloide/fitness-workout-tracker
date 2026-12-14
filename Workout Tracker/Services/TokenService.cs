@@ -4,6 +4,7 @@ using Workout_Tracker.Models;
 using Workout_Tracker.Options;
 using System.Security.Claims;
 using System.IdentityModel.Tokens.Jwt;
+using System.Security.Cryptography;
 
 namespace Workout_Tracker.Services
 {
@@ -28,7 +29,7 @@ namespace Workout_Tracker.Services
                     new Claim(ClaimTypes.Name, user.Name),
                     new Claim(ClaimTypes.Email, user.Email)
                 ]),
-                Expires = DateTime.UtcNow.AddHours(2),
+                Expires = DateTime.UtcNow.AddMinutes(15),
                 Issuer = _options.Issuer,
                 Audience = _options.Audience,
                 SigningCredentials = signingCredentials
@@ -39,5 +40,19 @@ namespace Workout_Tracker.Services
             var token = tokenHandler.CreateToken(tokenDescriptor);
             return tokenHandler.WriteToken(token);
         }
+        public string GenerateRefreshToken()
+        {
+            var randomNumber = new byte[32];
+            var rng = RandomNumberGenerator.GetBytes(64);
+            return Convert.ToBase64String(rng);
+        }
+        public string HashToken(string token)
+        {
+            using var sha256 = SHA256.Create();
+            var tokenBytes = Encoding.UTF8.GetBytes(token);
+            var hashBytes = sha256.ComputeHash(tokenBytes);
+            return Convert.ToBase64String(hashBytes);
+        }
+
     }
 }

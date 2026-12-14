@@ -7,6 +7,7 @@ using Workout_Tracker.Models;
 using Asp.Versioning;
 using Dapper;
 using Npgsql;
+using Workout_Tracker.DTO.Exercises;
 
 
 namespace Workout_Tracker.Endpoints

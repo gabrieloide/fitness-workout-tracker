@@ -12,6 +12,7 @@ namespace Workout_Tracker
         public DbSet<Users> Users { get; set; }
         public DbSet<Exercises> Exercises { get; set; }
         public DbSet<WorkoutSets> WorkoutSets { get; set; }
+        public DbSet<RefreshTokens> RefreshTokens { get; set; }
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -24,6 +25,12 @@ namespace Workout_Tracker
                 e.HasIndex(w => new { w.userId, w.Id });
             });
 
+            modelBuilder.Entity<RefreshTokens>(e =>
+            {
+                e.ToTable("RefreshTokens");
+                e.HasIndex(r => r.TokenHash).IsUnique();
+                e.HasIndex(r => r.FamilyId);
+            });
             modelBuilder.Entity<Categories>().ToTable("Categories");
             modelBuilder.Entity<MuscleGroups>().ToTable("MuscleGroups");
             modelBuilder.Entity<Users>().ToTable("Users");

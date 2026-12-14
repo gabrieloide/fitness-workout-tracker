@@ -63,6 +63,20 @@ var jwtOptions = builder.Configuration.GetSection("Jwt").Get<JwtOptions>();
 
 builder.Services.AddSingleton(jwtOptions);
 builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(connectionString!));
+builder.Services.AddStackExchangeRedisCache(options =>
+{
+    options.Configuration = "localhost:6379";
+});
+
+builder.Services.AddHybridCache(options =>
+{
+    options.DefaultEntryOptions = new Microsoft.Extensions.Caching.Hybrid.HybridCacheEntryOptions
+    {
+        Expiration = TimeSpan.FromMinutes(5),
+        LocalCacheExpiration = TimeSpan.FromSeconds(30)
+    };
+
+});
 
 builder.Services.AddScoped<TokenService>();
 
@@ -78,6 +92,7 @@ app.UseAuthorization();
 
 app.MapAuthEndpoints();
 app.MapWorkoutEndpoints();
+app.MapExerciseEndpoints();
 
 app.MapOpenApi().WithDocumentPerVersion();
 app.MapScalarApiReference();
