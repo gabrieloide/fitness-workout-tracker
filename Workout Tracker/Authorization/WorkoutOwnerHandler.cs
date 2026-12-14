@@ -8,9 +8,8 @@ namespace Workout_Tracker.Authorization
     {
         protected override Task HandleRequirementAsync(AuthorizationHandlerContext context, WorkoutOwnerRequirement requirement, Workouts resource)
         {
-            var userIdClaim = int.Parse(context.User.FindFirst(ClaimTypes.NameIdentifier)?.Value);
-            // Check if the user has the "WorkoutOwner" claim
-            if (resource.userId == userIdClaim)
+            var rawId = context.User.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            if (int.TryParse(rawId, out var userIdClaim) && resource.userId == userIdClaim)
             {
                 context.Succeed(requirement);
             }

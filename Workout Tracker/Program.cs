@@ -102,7 +102,9 @@ builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 
 var app = builder.Build();
 
-if(!app.Environment.IsDevelopment())
+app.UseExceptionHandler();
+
+if (!app.Environment.IsDevelopment())
 {
     app.UseHsts();
 }
@@ -111,13 +113,15 @@ app.UseCors("StrictFrontend");
 
 app.Use(async (context, next) =>
 {
-    context.Response.Headers.Add("X-Content-Type-Options", "nosniff");
-    context.Response.Headers.Add("X-Frame-Options", "DENY");
-    context.Response.Headers.Add("Referrer-Policy", "no-referrer");
+    context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+    context.Response.Headers["X-Frame-Options"] = "DENY";
+    context.Response.Headers["Referrer-Policy"] = "no-referrer";
+    if (context.Request.Path.StartsWithSegments("/api"))
+    {
+        context.Response.Headers["Content-Security-Policy"] = "default-src 'none'; frame-ancestors 'none'";
+    }
     await next();
 });
-
-app.UseExceptionHandler();
 
 app.UseAuthentication();
 app.UseAuthorization();

@@ -71,7 +71,50 @@ namespace Workout_Tracker.Endpoints
                 .ProducesProblem(StatusCodes.Status401Unauthorized)
                 .WithSummary("Get paginated workouts (v2)");
 
-            group.MapGet("/{workoutId:int}/sets", HandleGetWorkoutWithSets);
+            group.MapDelete("/{workoutId:int}", HandleDeleteWorkout)
+                .RequireAuthorization()
+                .MapToApiVersion(new ApiVersion(1, 0))
+                .Produces(StatusCodes.Status204NoContent)
+                .ProducesProblem(StatusCodes.Status401Unauthorized)
+                .ProducesProblem(StatusCodes.Status403Forbidden)
+                .ProducesProblem(StatusCodes.Status404NotFound)
+                .WithSummary("Delete a workout")
+                .WithDescription("Deletes an existing workout owned by the authenticated user.");
+
+            group.MapGet("/scheduled", HandleGetScheduledWorkouts)
+                .RequireAuthorization()
+                .MapToApiVersion(new ApiVersion(1, 0))
+                .Produces<List<ResponseWorkoutDTO>>(StatusCodes.Status200OK)
+                .ProducesProblem(StatusCodes.Status401Unauthorized)
+                .WithSummary("Get scheduled workouts")
+                .WithDescription("Lists upcoming workouts scheduled at or after the current UTC timestamp, ordered by start date.");
+
+            group.MapPost("/{workoutId:int}/sets", HandleAddWorkoutSet)
+                .RequireAuthorization()
+                .MapToApiVersion(new ApiVersion(1, 0))
+                .Produces<ResponseSetDTO>(StatusCodes.Status201Created)
+                .ProducesProblem(StatusCodes.Status400BadRequest)
+                .ProducesProblem(StatusCodes.Status401Unauthorized)
+                .ProducesProblem(StatusCodes.Status403Forbidden)
+                .ProducesProblem(StatusCodes.Status404NotFound)
+                .WithSummary("Add a set to a workout");
+
+            group.MapDelete("/{workoutId:int}/sets/{setId:int}", HandleDeleteWorkoutSet)
+                .RequireAuthorization()
+                .MapToApiVersion(new ApiVersion(1, 0))
+                .Produces(StatusCodes.Status204NoContent)
+                .ProducesProblem(StatusCodes.Status401Unauthorized)
+                .ProducesProblem(StatusCodes.Status403Forbidden)
+                .ProducesProblem(StatusCodes.Status404NotFound)
+                .WithSummary("Delete a set from a workout");
+
+            group.MapGet("/{workoutId:int}/sets", HandleGetWorkoutWithSets)
+                .RequireAuthorization()
+                .MapToApiVersion(new ApiVersion(1, 0))
+                .Produces<ResponseWorkoutWithSetsDTO>(StatusCodes.Status200OK)
+                .ProducesProblem(StatusCodes.Status401Unauthorized)
+                .ProducesProblem(StatusCodes.Status404NotFound)
+                .WithSummary("Get a workout with its sets");
 
             group.MapGet("/exercises/{exerciseId:int}/history", ExerciseHistoryEndpoint)
                 .RequireAuthorization()
@@ -274,6 +317,99 @@ namespace Workout_Tracker.Endpoints
             )).ToList();
 
             return Results.Ok(new PageResponseDTO<ResponseWorkoutV2DTO>(dtos, data.Value.NextCursor, data.Value.HasMore));
+        }
+
+        private static async Task<(Workouts? Workout, IResult? Error)> AuthorizeWorkoutAsync(
+            WorkoutTrackerDb db, ClaimsPrincipal user, IAuthorizationService authService, int workoutId)
+        {
+            var workout = await db.Workouts.FirstOrDefaultAsync(w => w.Id == workoutId);
+            if (workout == null)
+            {
+                return (null, Results.NotFound());
+            }
+
+            var authResult = await authService.AuthorizeAsync(user, workout, "WorkoutOwner");
+            if (!authResult.Succeeded)
+            {
+                return (null, Results.Forbid());
+            }
+
+            return (workout, null);
+        }
+
+        public static async Task<IResult> HandleDeleteWorkout(
+            WorkoutTrackerDb db, ClaimsPrincipal user, int workoutId, IAuthorizationService authService)
+        {
+            var (workout, error) = await AuthorizeWorkoutAsync(db, user, authService, workoutId);
+            if (error != null) return error;
+
+            db.Workouts.Remove(workout!);
+            await db.SaveChangesAsync();
+            return Results.NoContent();
+        }
+
+        public static async Task<IResult> HandleGetScheduledWorkouts(WorkoutTrackerDb db, ClaimsPrincipal user)
+        {
+            var userIdClaim = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            if (!int.TryParse(userIdClaim, out var userId))
+            {
+                return Results.Unauthorized();
+            }
+
+            var now = DateTime.UtcNow;
+            var scheduled = await db.Workouts
+                .AsNoTracking()
+                .Where(w => w.userId == userId && w.DateStart >= now)
+                .OrderBy(w => w.DateStart)
+                .Select(w => new ResponseWorkoutDTO(w.Id, w.Name, w.Version, w.Description, w.Note, w.Duration, w.DateStart, w.DateEnd))
+                .ToListAsync();
+
+            return Results.Ok(scheduled);
+        }
+
+        public static async Task<IResult> HandleAddWorkoutSet(
+            WorkoutTrackerDb db, ClaimsPrincipal user, int workoutId, CreateWorkoutSetDTO dto, IAuthorizationService authService)
+        {
+            var (workout, error) = await AuthorizeWorkoutAsync(db, user, authService, workoutId);
+            if (error != null) return error;
+
+            var exercise = await db.Exercises.AsNoTracking().FirstOrDefaultAsync(e => e.Id == dto.ExerciseId);
+            if (exercise == null)
+            {
+                return Results.BadRequest(new { message = "Exercise not found." });
+            }
+
+            var set = new WorkoutSets
+            {
+                WorkoutId = workout!.Id,
+                ExerciseId = dto.ExerciseId,
+                SetNumber = dto.SetNumber,
+                WeightKg = dto.WeightKg,
+                Reps = dto.Reps
+            };
+
+            db.WorkoutSets.Add(set);
+            await db.SaveChangesAsync();
+
+            var response = new ResponseSetDTO(set.Id, set.SetNumber, set.WeightKg, set.Reps, set.ExerciseId, exercise.Name);
+            return Results.Created($"/api/v1/workout/{workoutId}/sets/{set.Id}", response);
+        }
+
+        public static async Task<IResult> HandleDeleteWorkoutSet(
+            WorkoutTrackerDb db, ClaimsPrincipal user, int workoutId, int setId, IAuthorizationService authService)
+        {
+            var (_, error) = await AuthorizeWorkoutAsync(db, user, authService, workoutId);
+            if (error != null) return error;
+
+            var set = await db.WorkoutSets.FirstOrDefaultAsync(s => s.Id == setId && s.WorkoutId == workoutId);
+            if (set == null)
+            {
+                return Results.NotFound();
+            }
+
+            db.WorkoutSets.Remove(set);
+            await db.SaveChangesAsync();
+            return Results.NoContent();
         }
     }
 }
