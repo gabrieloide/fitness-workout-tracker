@@ -31,6 +31,7 @@ namespace Workout_Tracker
                 e.HasIndex(r => r.TokenHash).IsUnique();
                 e.HasIndex(r => r.FamilyId);
             });
+
             modelBuilder.Entity<Categories>().ToTable("Categories");
             modelBuilder.Entity<MuscleGroups>().ToTable("MuscleGroups");
             modelBuilder.Entity<Users>().ToTable("Users");

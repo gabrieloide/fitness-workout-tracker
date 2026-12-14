@@ -16,7 +16,7 @@ namespace Workout_Tracker.Endpoints
             group.MapPost("/refresh", HandleRefreshToken);
             group.MapPost("/logout", HandleLogout);
         }
-        public static async Task<IResult> HandleRegister(RegisterDTO registerDTO, WorkoutTrackerDb db)
+        public static async Task<IResult> HandleRegister(RegisterDTO registerDTO, WorkoutTrackerDb db, PasswordHasher passwordHasher)
         {
             var existingUser = await db.Users.FirstOrDefaultAsync(u => u.Email == registerDTO.Email);
             if (existingUser != null)
@@ -28,7 +28,7 @@ namespace Workout_Tracker.Endpoints
             {
                 Name = registerDTO.Name,
                 Email = registerDTO.Email,
-                Password = registerDTO.Password
+                Password = passwordHasher.Hash(registerDTO.Password)
             };
 
             db.Users.Add(newUser);
@@ -54,11 +54,11 @@ namespace Workout_Tracker.Endpoints
             await db.SaveChangesAsync();
             return Results.Ok(new { message = "User logged out successfully" });
         }
-        public static async Task<IResult> HandleLogin(LoginDTO loginDTO, WorkoutTrackerDb db, TokenService tokenService)
+        public static async Task<IResult> HandleLogin(LoginDTO loginDTO, WorkoutTrackerDb db, TokenService tokenService, PasswordHasher passwordHasher)
         {
             // Check if the user exists
-            var user = await db.Users.FirstOrDefaultAsync(u => u.Email == loginDTO.Email && u.Password == loginDTO.Password);
-            if (user == null)
+            var user = await db.Users.FirstOrDefaultAsync(u => u.Email == loginDTO.Email);
+            if (user == null || !passwordHasher.Verify(loginDTO.Password, user.Password))
             {
                 return Results.BadRequest(new { message = "Invalid email or password" });
             }

@@ -8,6 +8,7 @@ using Asp.Versioning;
 using Dapper;
 using Npgsql;
 using Workout_Tracker.DTO.Exercises;
+using Microsoft.AspNetCore.Authorization;
 
 
 namespace Workout_Tracker.Endpoints
@@ -225,17 +226,22 @@ namespace Workout_Tracker.Endpoints
 
             return Results.Ok(new PageResponseDTO<ResponseWorkoutDTO>(dtos, data.Value.NextCursor, data.Value.HasMore));
         }
-        public static async Task<IResult> HandlePutWorkouts(WorkoutTrackerDb db, ClaimsPrincipal user, int workoutId, UpdateWorkoutDTO dto)
+        public static async Task<IResult> HandlePutWorkouts(WorkoutTrackerDb db, ClaimsPrincipal user, int workoutId, UpdateWorkoutDTO dto, IAuthorizationService authServices)
         {
             var userIdClaim = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
             if (userIdClaim == null || !int.TryParse(userIdClaim, out var userId))
             {
                 return Results.Unauthorized();
             }
-            var workout = await db.Workouts.FirstOrDefaultAsync(w => w.Id == workoutId && w.userId == userId);
+            var workout = await db.Workouts.FirstOrDefaultAsync(w => w.Id == workoutId);
             if (workout == null)
             {
                 return Results.NotFound();
+            }
+            var authResult = await authServices.AuthorizeAsync(user, workout, "WorkoutOwner");
+            if(!authResult.Succeeded)
+            {
+                return Results.Forbid();
             }
 
             // Update the workout properties

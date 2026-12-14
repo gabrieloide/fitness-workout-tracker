@@ -10,6 +10,8 @@ using Workout_Tracker.Infrastructure;
 using Asp.Versioning;
 using Scalar.AspNetCore;
 using Npgsql;
+using Microsoft.AspNetCore.Authorization;
+using Workout_Tracker.Authorization;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -21,7 +23,13 @@ var audience = builder.Configuration["Jwt:Audience"];
 
 var keyHandler = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(key));
 
-builder.Services.AddAuthorization();
+builder.Services.AddAuthorization(options => 
+{
+    options.AddPolicy("WorkoutOwner", policy =>
+    {
+        policy.Requirements.Add(new WorkoutOwnerRequirement());
+    });
+});
 builder.Services.AddMemoryCache();
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(options =>
 {
@@ -37,7 +45,14 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
     };
 });
 
-
+builder.Services.AddCors(options =>
+{
+    options.AddPolicy("StrictFrontend", policy =>
+    policy.WithOrigins("http://localhost:5173", "https://workouttracker.app")
+          .WithMethods("GET", "POST", "PUT", "DELETE")
+          .WithHeaders("Authorization", "Content-Type", "Idempotency-Key")
+    );
+});
 
 builder.Services.AddApiVersioning(options =>
 {
@@ -79,11 +94,28 @@ builder.Services.AddHybridCache(options =>
 });
 
 builder.Services.AddScoped<TokenService>();
+builder.Services.AddSingleton<PasswordHasher>();
+builder.Services.AddSingleton<IAuthorizationHandler, WorkoutOwnerHandler>();
 
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 
 var app = builder.Build();
+
+if(!app.Environment.IsDevelopment())
+{
+    app.UseHsts();
+}
+
+app.UseCors("StrictFrontend");
+
+app.Use(async (context, next) =>
+{
+    context.Response.Headers.Add("X-Content-Type-Options", "nosniff");
+    context.Response.Headers.Add("X-Frame-Options", "DENY");
+    context.Response.Headers.Add("Referrer-Policy", "no-referrer");
+    await next();
+});
 
 app.UseExceptionHandler();
 
