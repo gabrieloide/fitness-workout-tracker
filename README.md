@@ -4,9 +4,15 @@ Production oriented REST API for managing workouts, exercise catalogs, workout s
 
 ![Workout Tracker System Architecture](docs/architecture.png)
 
-## Verified Performance and Security Benchmarks
+## Verified Benchmarks and Measurements
 
-![Verified Performance and Security Benchmarks](docs/benchmarks.png)
+| Area | Measurement Setup | Observed Result |
+| :--- | :--- | :--- |
+| Composite Indexing | 1.5M seeded `WorkoutSets` (`EXPLAIN ANALYZE`) | `0.209 ms` (`362` pages) vs `40.0 ms` (`12,260` pages) without composite indexes |
+| Compiled Queries + Keyset | `5,000` workouts per user (`Bench`, `4,000` runs) | `~0.55 ms` with `(userId, Id)` index and `EF.CompileAsyncQuery` |
+| `HybridCache` Stampede | `20` concurrent `GET /api/exercises` on cold cache | `20x 200 OK`, `1` SQL `SELECT` (`19 ms`) to PostgreSQL, Redis L2 populated (`TTL 300s`) |
+| Optimistic Concurrency | `10` simultaneous `PUT /api/v1/workout/{id}` with same `xmin` | `1x 204 NoContent`, `9x 409 Conflict` |
+| Auth &amp; OWASP Security | Live E2E against PostgreSQL | `Argon2id` (`19 MiB`), `401` on refresh token reuse + family revocation, `403` on cross user `PUT` |
 
 ## Interactive OpenAPI Documentation (Scalar)
 
