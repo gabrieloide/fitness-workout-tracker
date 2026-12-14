@@ -2,6 +2,8 @@
 
 Production oriented REST API for managing workouts, exercise catalogs, workout sets, and training progress. Built with ASP.NET Core Minimal APIs on .NET 10, Entity Framework Core 10, Dapper, PostgreSQL, and Redis.
 
+![Workout Tracker OpenAPI Documentation](docs/scalar-v1.png)
+
 ## Architecture and Engineering Highlights
 
 ### API Design and Contracts
